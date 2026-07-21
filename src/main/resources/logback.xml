@@ -1,0 +1,38 @@
+<configuration>
+
+    <appender name="CONSOLA" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss} [%thread] %-5level - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <appender name="ARCHIVO_ADMIN" class="ch.qos.logback.core.FileAppender">
+        <file>logs/admin_auditoria.log</file>
+        <append>true</append>
+        <encoder>
+            <pattern>%d{dd-MM-yyyy HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <appender name="ARCHIVO_USUARIO_HTML" class="ch.qos.logback.core.FileAppender">
+        <file>logs/reporte_usuario.html</file>
+        <append>true</append>
+
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>INFO</level>
+        </filter>
+
+        <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+            <layout class="ch.qos.logback.classic.html.HTMLLayout">
+                <pattern>%date%level%msg</pattern>
+            </layout>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLA" />
+        <appender-ref ref="ARCHIVO_ADMIN" />
+        <appender-ref ref="ARCHIVO_USUARIO_HTML" />
+    </root>
+
+</configuration>
