@@ -56,6 +56,25 @@ public class BackupService {
             listener.onLogReceived("\nIniciando validación de destino en: " + tipoRuta + "\n");
         }
 
+        // --- INICIO DEL BLOQUEO DE SEGURIDAD DINÁMICO ---
+        // 1. Detectamos en qué letra está instalado Windows
+        String discoOS = System.getenv("SystemDrive");
+        if (discoOS == null || discoOS.isEmpty()) {
+            discoOS = "C:"; // Fallback de seguridad en caso de que la variable de entorno falle
+        }
+
+        // 2. Prevenir clonación sobre el disco del sistema operativo
+        if (this.unidadDestino.trim().toUpperCase().startsWith(discoOS.toUpperCase())) {
+            String errorFatal = "[ALERTA FATAL]: Intento de clonación sobre el disco del sistema operativo (" + discoOS + "). Operación abortada por seguridad.";
+            log.error(errorFatal);
+            if (listener != null) {
+                listener.onErrorReceived(errorFatal);
+                listener.onBackupComplete(); // Liberamos la UI para que el usuario pueda corregir el error y reintentar
+            }
+            return; // Detenemos la ejecución de este método INMEDIATAMENTE
+        }
+        // --- FIN DEL BLOQUEO DE SEGURIDAD ---
+
         // Ejecutamos la rotación (Archivos y VSS) antes de que Windows bloquee la unidad
         aplicarRotacionDeRespaldos(limiteRetencion, listener);
 
@@ -63,13 +82,15 @@ public class BackupService {
 
         // Construimos la ruta quitando la barra invertida final para evitar errores en wbadmin
         String rutaWbadmin = unidadDestino.substring(0, unidadDestino.length() - 1);
-        String comando = "wbadmin start backup -backupTarget:" + rutaWbadmin + " -include:C: -allCritical -quiet";
+
+        // 3. COMANDO DINÁMICO: Incluye la unidad donde realmente está instalado Windows
+        String comando = "wbadmin start backup -backupTarget:" + rutaWbadmin + " -include:" + discoOS + " -allCritical -quiet";
 
         try {
             // 1. ENCENDEMOS EL RADAR DEL VIGÍA ANTES DE ARRANCAR (Monitorea CANCELAR.txt)
             iniciarVigilante(listener);
 
-            if (listener != null) listener.onLogReceived("[CHRONOS_CLONE]: Fase 1 - Evaluando parámetros...");
+            if (listener != null) listener.onLogReceived("[CHRONOS_CLONE]: Fase 2 - Iniciando volcado de bloques en " + rutaWbadmin + "...");
 
             // 2. EJECUCIÓN SÍNCRONA BLINDADA: Congela el hilo asegurando retención de control
             ejecutorOS.ejecutarComandoSincrono(comando, listener);

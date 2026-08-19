@@ -344,58 +344,102 @@ public class RescueMediaService {
      * Traduce una letra de unidad (Ej: "E:\" o "E") a su número de disco físico en Windows.
      * Utiliza ProcessBuilder para evitar que Java rompa la sintaxis por los espacios en blanco.
      */
+
     public int obtenerNumeroDiscoDesdeLetra(String letra) throws Exception {
-        // 1. Validación y Limpieza Absoluta
-        if (letra == null || letra.trim().isEmpty()) {
-            throw new IllegalArgumentException("La letra de la unidad proporcionada está vacía o es nula.");
-        }
+        // 1. Limpieza estricta: nos quedamos solo con la letra (ej: "E")
+        String letraLimpia = letra.replace("\\", "").replace(":", "").trim().toUpperCase().substring(0, 1);
 
-        // Tomamos ESTRICTAMENTE el primer carácter y lo convertimos a mayúscula.
-        // Ejemplos: "e" -> "E", " E:\" -> "E", "e:" -> "E"
-        String letraLimpia = letra.trim().substring(0, 1).toUpperCase();
+        int diskNumber = -1;
+        int intentos = 3;
 
-        // 2. Construcción del comando PowerShell
-        ProcessBuilder builder = new ProcessBuilder(
-                "powershell.exe",
-                "-NoProfile",
-                "-Command",
-                "(Get-Partition -DriveLetter " + letraLimpia + ").DiskNumber"
-        );
-        builder.redirectErrorStream(true);
+        for (int i = 1; i <= intentos; i++) {
+            log.info("[CHRONOS_CLONE] Intento {} de {} para resolver disco de la unidad {}:", i, intentos, letraLimpia);
 
-        // 3. Sistema de Reintentos (Para vencer el "Race Condition" de Windows)
-        int intentos = 0;
-        int maxIntentos = 3;
-        String ultimoError = "";
+            // Consulta WMI universal compatible con Windows 7 en adelante
+            ProcessBuilder builder = new ProcessBuilder(
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-Command",
+                    "Get-WmiObject -Query \"ASSOCIATORS OF {Win32_LogicalDisk.DeviceID='" + letraLimpia + ":'} WHERE AssocClass=Win32_LogicalDiskToPartition\" | ForEach-Object { $_.DiskIndex }"
+            );
 
-        while (intentos < maxIntentos) {
-            Process proceso = builder.start();
-            java.util.Scanner scanner = new java.util.Scanner(proceso.getInputStream());
+            builder.redirectErrorStream(true);
+            Process p = builder.start();
 
-            if (scanner.hasNextInt()) {
-                int numDisco = scanner.nextInt();
-                scanner.close();
-                return numDisco; // Éxito: Encontramos el número de disco
-            } else {
-                // Leemos el error que devolvió PowerShell
-                StringBuilder errorPS = new StringBuilder();
-                while (scanner.hasNextLine()) {
-                    errorPS.append(scanner.nextLine()).append(" ");
+            try (java.util.Scanner scanner = new java.util.Scanner(p.getInputStream())) {
+                if (scanner.hasNextInt()) {
+                    diskNumber = scanner.nextInt();
+                    log.info("[CHRONOS_CLONE] Éxito: Unidad {}: mapeada al Disco Físico {}", letraLimpia, diskNumber);
+                    break;
                 }
-                scanner.close();
-                ultimoError = errorPS.toString().trim();
+            }
 
-                intentos++;
-                // Si falló (probablemente porque Windows aún no monta la USB), esperamos 1.5 segundos
-                if (intentos < maxIntentos) {
-                    Thread.sleep(1500);
-                }
+            p.waitFor();
+
+            if (i < intentos) {
+                Thread.sleep(1500); // Espera inteligente para sincronización de montaje de Windows
             }
         }
 
-        // Si llegamos a este punto, significa que agotó los 3 intentos y la USB realmente no existe o está dañada
-        throw new Exception("No se pudo resolver el disco para la unidad " + letraLimpia + ": después de " + maxIntentos + " intentos. Detalle OS: " + ultimoError);
+        if (diskNumber == -1) {
+            throw new Exception("No se pudo resolver el número de disco para la letra " + letraLimpia + " después de " + intentos + " intentos.");
+        }
+
+        return diskNumber;
     }
+
+//    public int obtenerNumeroDiscoDesdeLetra(String letra) throws Exception {
+//        // 1. Validación y Limpieza Absoluta
+//        if (letra == null || letra.trim().isEmpty()) {
+//            throw new IllegalArgumentException("La letra de la unidad proporcionada está vacía o es nula.");
+//        }
+//
+//        // Tomamos ESTRICTAMENTE el primer carácter y lo convertimos a mayúscula.
+//        // Ejemplos: "e" -> "E", " E:\" -> "E", "e:" -> "E"
+//        String letraLimpia = letra.trim().substring(0, 1).toUpperCase();
+//
+//        // 2. Construcción del comando PowerShell
+//        ProcessBuilder builder = new ProcessBuilder(
+//                "powershell.exe",
+//                "-NoProfile",
+//                "-Command",
+//                "(Get-Partition -DriveLetter " + letraLimpia + ").DiskNumber"
+//        );
+//        builder.redirectErrorStream(true);
+//
+//        // 3. Sistema de Reintentos (Para vencer el "Race Condition" de Windows)
+//        int intentos = 0;
+//        int maxIntentos = 3;
+//        String ultimoError = "";
+//
+//        while (intentos < maxIntentos) {
+//            Process proceso = builder.start();
+//            java.util.Scanner scanner = new java.util.Scanner(proceso.getInputStream());
+//
+//            if (scanner.hasNextInt()) {
+//                int numDisco = scanner.nextInt();
+//                scanner.close();
+//                return numDisco; // Éxito: Encontramos el número de disco
+//            } else {
+//                // Leemos el error que devolvió PowerShell
+//                StringBuilder errorPS = new StringBuilder();
+//                while (scanner.hasNextLine()) {
+//                    errorPS.append(scanner.nextLine()).append(" ");
+//                }
+//                scanner.close();
+//                ultimoError = errorPS.toString().trim();
+//
+//                intentos++;
+//                // Si falló (probablemente porque Windows aún no monta la USB), esperamos 1.5 segundos
+//                if (intentos < maxIntentos) {
+//                    Thread.sleep(1500);
+//                }
+//            }
+//        }
+//
+//        // Si llegamos a este punto, significa que agotó los 3 intentos y la USB realmente no existe o está dañada
+//        throw new Exception("No se pudo resolver el disco para la unidad " + letraLimpia + ": después de " + maxIntentos + " intentos. Detalle OS: " + ultimoError);
+//    }
     // Explicación: Método auxiliar para realizar una copia profunda (recursiva) de un directorio completo.
     // Utiliza el patrón Visitor de Java NIO para recorrer y replicar el árbol de archivos sin depender de comandos externos.
     private void copiarDirectorioRecursivo(java.nio.file.Path origen, java.nio.file.Path destino) throws java.io.IOException {
