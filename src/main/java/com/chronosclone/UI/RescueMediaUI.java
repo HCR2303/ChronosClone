@@ -19,12 +19,13 @@ public class RescueMediaUI extends JDialog implements BackupListener {
     private JTextArea txtConsolaLogs;
     private JProgressBar barraProgreso;
     private JLabel lblEstado;
+    private JButton btnCancelar;
 
     public RescueMediaUI(JFrame parent) {
         // Configuramos el JDialog como MODAL (bloquea la ventana de atrás)
-
         super(parent, "Creador de Booteables", true);
-        setSize(650, 450);
+        // Aumentamos el ancho a 780 para evitar recortes de FlowLayout en pantallas con escalado DPI
+        setSize(780, 500);
         setLocationRelativeTo(parent);
         setLayout(new BorderLayout(15, 15));
 
@@ -80,8 +81,10 @@ public class RescueMediaUI extends JDialog implements BackupListener {
         // =========================================================
         // PANEL INFERIOR (Estado y Progreso)
         // =========================================================
+        JPanel panelInferior = new JPanel(new BorderLayout());
+
         JPanel panelEstado = new JPanel(new BorderLayout(10, 10));
-        panelEstado.setBorder(new EmptyBorder(10, 20, 15, 20));
+        panelEstado.setBorder(new EmptyBorder(10, 20, 10, 20));
 
         lblEstado = new JLabel("Estado: Esperando unidad USB...");
         lblEstado.setFont(fuenteBase);
@@ -91,7 +94,18 @@ public class RescueMediaUI extends JDialog implements BackupListener {
 
         panelEstado.add(lblEstado, BorderLayout.WEST);
         panelEstado.add(barraProgreso, BorderLayout.CENTER);
-        add(panelEstado, BorderLayout.SOUTH);
+
+        // --- Botón de Salida ---
+        JPanel panelBoton = new JPanel(new FlowLayout(FlowLayout.RIGHT, 20, 10));
+        btnCancelar = new JButton("Cancelar y Volver");
+        btnCancelar.setFont(fuenteBase);
+        btnCancelar.addActionListener(e -> dispose());
+        panelBoton.add(btnCancelar);
+
+        panelInferior.add(panelEstado, BorderLayout.NORTH);
+        panelInferior.add(panelBoton, BorderLayout.SOUTH);
+
+        add(panelInferior, BorderLayout.SOUTH);
 
         // =========================================================
         // EVENTOS
@@ -101,7 +115,6 @@ public class RescueMediaUI extends JDialog implements BackupListener {
 
     private void validarYEjecutar() {
         String unidad = txtUnidadUSB.getText().trim().toUpperCase();
-
 
         if (unidad.isEmpty() || !unidad.matches("^[A-Z]:\\\\?$")) {
             JOptionPane.showMessageDialog(this,
@@ -126,6 +139,7 @@ public class RescueMediaUI extends JDialog implements BackupListener {
         // Bloqueamos la interfaz
         btnPreparar.setEnabled(false);
         txtUnidadUSB.setEnabled(false);
+        btnCancelar.setEnabled(false); // Evitar cierre accidental durante el formateo
         barraProgreso.setIndeterminate(true);
         lblEstado.setText("Estado: Ejecutando modificando formato de USB...");
 
@@ -148,8 +162,12 @@ public class RescueMediaUI extends JDialog implements BackupListener {
                 onLogReceived("[CHRONOS_CLONE] Verificando unidad de almacenamiento booteable...");
                 int discoFisico = motorUSB.obtenerNumeroDiscoDesdeLetra(unidad);
 
-                // PASO 3: Ejecutar el formateo destructivo (DiskPart + Bootloader)
+                // PASO 3: Ejecutar el formateo, copia de boot.wim y reorientación BCD Ramdisk
                 boolean usbLista = motorUSB.prepararUSBFisica(discoFisico, unidad, RescueMediaUI.this);
+
+                if (!usbLista) {
+                    throw new Exception("La preparación y configuración de arranque en la unidad " + unidad + " ha fallado.");
+                }
 
                 // PASO 4: Si se formateó correctamente, inyectar la carpeta WinPE
                 if (usbLista) {
@@ -169,14 +187,10 @@ public class RescueMediaUI extends JDialog implements BackupListener {
                     barraProgreso.setIndeterminate(false);
                     barraProgreso.setValue(100);
                     lblEstado.setText("Estado: ¡USB Bootable creada con éxito!");
-                    btnPreparar.setText("Cerrar"); // Mutación de botón
 
-                    // Cambiamos el comportamiento del botón para que ahora cierre la ventana
-                    for (var al : btnPreparar.getActionListeners()) {
-                        btnPreparar.removeActionListener(al);
-                    }
-                    btnPreparar.addActionListener(ev -> dispose());
-                    btnPreparar.setEnabled(true);
+                    // Restaurar botón de cierre
+                    btnCancelar.setText("Cerrar");
+                    btnCancelar.setEnabled(true);
                 });
 
             } catch (Exception ex) {
@@ -184,33 +198,34 @@ public class RescueMediaUI extends JDialog implements BackupListener {
                     barraProgreso.setIndeterminate(false);
                     lblEstado.setText("Estado: Error al preparar la USB.");
                     onErrorReceived(ex.getMessage());
-                    btnPreparar.setEnabled(true);
+                    btnCancelar.setText("Cerrar");
+                    btnCancelar.setEnabled(true);
                 });
             }
         });
         worker.start();
     }
+
     // =========================================================================
     // CUMPLIMIENTO DEL CONTRATO BACKUPLISTENER
     // =========================================================================
 
     @Override
     public void onLogReceived(String linea) {
-        String lineaLimpia = new String(linea.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
         SwingUtilities.invokeLater(() -> {
-            txtConsolaLogs.append(lineaLimpia + "\n");
+            txtConsolaLogs.append(linea + "\n");
             txtConsolaLogs.setCaretPosition(txtConsolaLogs.getDocument().getLength());
         });
     }
 
     @Override
     public void onErrorReceived(String error) {
-        String lineaLimpia = new String(error.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
         SwingUtilities.invokeLater(() -> {
-            txtConsolaLogs.append("[ERROR CRÍTICO] " + lineaLimpia + "\n");
+            txtConsolaLogs.append("[ERROR CRÍTICO] " + error + "\n");
             txtConsolaLogs.setCaretPosition(txtConsolaLogs.getDocument().getLength());
         });
     }
+
     @Override
     public void onBackupComplete() {
         // Módulo de restauración: No requiere lógica visual tras el cierre de wbengine

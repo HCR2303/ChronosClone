@@ -6,11 +6,10 @@ import com.chronosclone.service.RescueMediaService;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
-import java.nio.charset.StandardCharsets;
 
 /**
- * Interfaz dedicada exclusivamente a la compilación del núcleo boot.wim.
- * Ejecuta el proceso DISM en segundo plano.
+ * Interfaz dedicada exclusivamente a la compilación del núcleo boot.wim
+ * para entornos modernos (Windows 10 / 11).
  */
 public class WinPEFactoryUI extends JDialog implements BackupListener {
 
@@ -20,52 +19,63 @@ public class WinPEFactoryUI extends JDialog implements BackupListener {
     private JButton btnIniciar;
 
     public WinPEFactoryUI(JFrame parent) {
-
-        super(parent, "Entorno de Inicio de Windows", true);
-
-        setSize(700, 450);
+        super(parent, "Fábrica de Entorno WinPE", true);
+        setSize(700, 480);
         setLocationRelativeTo(parent);
         setLayout(new BorderLayout(15, 15));
 
-        // Panel Superior
-        JPanel panelTop = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        panelTop.setBorder(new EmptyBorder(10, 20, 0, 20));
+        Font fuenteBase = new Font("Segoe UI", Font.PLAIN, 14);
+        Font fuenteBotones = new Font("Segoe UI", Font.BOLD, 14);
 
-        JLabel lblInfo = new JLabel("<html>Este proceso extrae y crea un entorno de recuperación para este sistema<br><b>Nota:</b> Puede tardar varios minutos dependiendo del hardware.</html>");
-        lblInfo.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        // =========================================================
+        // PANEL SUPERIOR
+        // =========================================================
+        JPanel panelTop = new JPanel(new BorderLayout(10, 10));
+        panelTop.setBorder(new EmptyBorder(15, 20, 0, 20));
 
-        btnIniciar = new JButton("Crear Entorno");
-        btnIniciar.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        JLabel lblInfo = new JLabel("<html><b>Fábrica de Núcleo (Windows 10/11):</b> Extrae el entorno WinRE nativo e inyecta ChronosClone.</html>");
+        lblInfo.setFont(fuenteBase);
+        panelTop.add(lblInfo, BorderLayout.CENTER);
+
+        btnIniciar = new JButton("Fabricar Entorno");
+        btnIniciar.setFont(fuenteBotones);
+        btnIniciar.setBackground(new Color(0, 123, 255));
+        btnIniciar.setForeground(Color.WHITE);
         btnIniciar.setFocusPainted(false);
+        btnIniciar.addActionListener(e -> ejecutarFabrica());
 
-        panelTop.add(lblInfo);
-        panelTop.add(btnIniciar);
+        panelTop.add(btnIniciar, BorderLayout.EAST);
         add(panelTop, BorderLayout.NORTH);
 
-        // Panel Central (Consola)
+        // =========================================================
+        // PANEL CENTRAL (Consola Limpia)
+        // =========================================================
         txtConsolaLogs = new JTextArea();
         txtConsolaLogs.setEditable(false);
         txtConsolaLogs.setBackground(new Color(30, 30, 30));
         txtConsolaLogs.setForeground(new Color(0, 255, 0));
         txtConsolaLogs.setFont(new Font("Consolas", Font.PLAIN, 13));
+        txtConsolaLogs.setBorder(new EmptyBorder(10, 10, 10, 10));
 
-        JScrollPane scroll = new JScrollPane(txtConsolaLogs);
-        scroll.setBorder(new EmptyBorder(0, 20, 0, 20));
-        add(scroll, BorderLayout.CENTER);
+        JScrollPane scrollConsola = new JScrollPane(txtConsolaLogs);
+        scrollConsola.setBorder(new EmptyBorder(0, 20, 0, 20));
+        add(scrollConsola, BorderLayout.CENTER);
 
-        // Panel Inferior
+        // =========================================================
+        // PANEL INFERIOR (Estado y Progreso)
+        // =========================================================
         JPanel panelEstado = new JPanel(new BorderLayout(10, 10));
         panelEstado.setBorder(new EmptyBorder(10, 20, 15, 20));
 
         lblEstado = new JLabel("Estado: Esperando orden...");
+        lblEstado.setFont(fuenteBase);
+
         barraProgreso = new JProgressBar();
+        barraProgreso.setIndeterminate(false);
 
         panelEstado.add(lblEstado, BorderLayout.WEST);
         panelEstado.add(barraProgreso, BorderLayout.CENTER);
         add(panelEstado, BorderLayout.SOUTH);
-
-        // Evento de ejecución
-        btnIniciar.addActionListener(e -> ejecutarFabrica());
     }
 
     private void ejecutarFabrica() {
@@ -79,8 +89,6 @@ public class WinPEFactoryUI extends JDialog implements BackupListener {
         Thread worker = new Thread(() -> {
             try {
                 RescueMediaService motorUSB = new RescueMediaService();
-
-                // Evaluamos el resultado real del backend
                 boolean exito = motorUSB.fabricarEntornoWinPE(WinPEFactoryUI.this);
 
                 SwingUtilities.invokeLater(() -> {
@@ -91,10 +99,9 @@ public class WinPEFactoryUI extends JDialog implements BackupListener {
                         lblEstado.setText("Estado: Fabricación completada con éxito.");
                     } else {
                         lblEstado.setText("Estado: Error crítico durante la compilación.");
-                        lblEstado.setForeground(new Color(220, 53, 69)); // Letra roja
+                        lblEstado.setForeground(new Color(220, 53, 69));
                     }
 
-                    // Mutación de botón (aplica para éxito o fracaso)
                     btnIniciar.setText("Cerrar");
                     for (var al : btnIniciar.getActionListeners()) {
                         btnIniciar.removeActionListener(al);
@@ -104,7 +111,6 @@ public class WinPEFactoryUI extends JDialog implements BackupListener {
                 });
 
             } catch (Exception ex) {
-                // Este catch atrapa errores imprevistos fuera de DISM
                 SwingUtilities.invokeLater(() -> {
                     barraProgreso.setIndeterminate(false);
                     lblEstado.setText("Estado: Error inesperado del sistema.");
@@ -118,26 +124,20 @@ public class WinPEFactoryUI extends JDialog implements BackupListener {
 
     @Override
     public void onLogReceived(String linea) {
-        String lineaLimpia = new String(linea.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
         SwingUtilities.invokeLater(() -> {
-            txtConsolaLogs.append(lineaLimpia + "\n");
+            txtConsolaLogs.append(linea + "\n");
             txtConsolaLogs.setCaretPosition(txtConsolaLogs.getDocument().getLength());
         });
     }
 
     @Override
     public void onErrorReceived(String error) {
-
-
-
-        String lineaLimpia = new String(error.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
         SwingUtilities.invokeLater(() -> {
-            txtConsolaLogs.append("[ERROR DISM] " + lineaLimpia + "\n");
+            txtConsolaLogs.append("[ERROR DISM] " + error + "\n");
             txtConsolaLogs.setCaretPosition(txtConsolaLogs.getDocument().getLength());
         });
     }
+
     @Override
-    public void onBackupComplete() {
-        // Módulo de restauración: No requiere lógica visual tras el cierre de wbengine
-    }
+    public void onBackupComplete() {}
 }
